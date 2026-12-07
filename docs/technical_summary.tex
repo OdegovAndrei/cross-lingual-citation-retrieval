@@ -1,0 +1,177 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[margin=15mm,top=15mm,bottom=15mm]{geometry}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{helvet}
+  \renewcommand{\familydefault}{\sfdefault}
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Helvetica Neue}{\setsansfont{Helvetica Neue}[BoldFont=Helvetica Neue Bold,ItalicFont=Helvetica Neue Italic,BoldItalicFont=Helvetica Neue Bold Italic]}{\setsansfont{TeX Gyre Heros}}
+  \renewcommand{\familydefault}{\sfdefault}
+\fi
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{amsmath}
+
+\definecolor{navy}{HTML}{1E3A5F}
+\definecolor{ink}{HTML}{1F2937}
+\definecolor{muted}{HTML}{4B5563}
+\definecolor{rulegray}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  urlcolor=navy,
+  linkcolor=navy,
+  pdftitle={Cross-Lingual Missing-Citation Recommendation — Technical Summary},
+  pdfauthor={Andrei Odegov}
+}
+
+\setlength{\columnsep}{6.5mm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist[itemize]{leftmargin=3.8mm,topsep=2pt,itemsep=2pt,parsep=0pt}
+
+\newcounter{secnum}
+\newcommand{\mysection}[1]{%
+  \refstepcounter{secnum}%
+  \par\vspace{7pt}%
+  {\color{navy}\fontsize{10}{12}\selectfont\bfseries\thesecnum.\ \MakeUppercase{#1}}\par
+  \vspace{2pt}{\color{rulegray}\hrule height 0.45pt}\vspace{4pt}}
+
+\pagestyle{empty}
+
+\begin{document}
+\color{ink}
+\fontsize{9.2}{12.0}\selectfont
+
+\twocolumn[{%
+  \begin{center}
+    {\color{navy}\fontsize{15.5}{19}\selectfont\bfseries Cross-Lingual Missing-Citation Recommendation for Scientific Manuscripts}\par
+    \vspace{4pt}
+    {\fontsize{9.5}{12}\selectfont\bfseries Andrei Odegov}\enspace|\enspace
+    {\color{muted}\fontsize{9}{12}\selectfont Laboratory of Applied Digital Technologies, International Mathematical Center, Novosibirsk State University}\par
+    {\color{muted}\fontsize{8.5}{11}\selectfont English Technical Summary of Defended BSc Thesis (June 2026) $\cdot$ Code: \href{https://github.com/OdegovAndrei/cross-lingual-citation-retrieval}{github.com/OdegovAndrei/cross-lingual-citation-retrieval}}\par
+  \end{center}
+  \vspace{2pt}
+  {\color{rulegray}\hrule height 0.6pt}
+  \vspace{6pt}
+}]
+
+\mysection{Abstract}
+Checking whether a draft manuscript omits key related literature is particularly difficult in non-English research communities, where source texts and cited literature span different languages. Building on the global missing-citation formulation of RMC (Long et al., LREC-COLING 2024), we construct a 44,084-paper cross-lingual OpenAlex AI benchmark (691 test queries) in both native Russian and NLLB-200 English-translated variants. We systematically compare lexical retrieval (BM25), fine-tuned dense bi-encoders (\texttt{ruSciBERT}, \texttt{SciNCL}, \texttt{mE5-base}) with iterative 5,000-step FAISS hard-negative mining, contrastive loss objectives (\texttt{InfoNCE} vs.\ \texttt{Triplet}), hybrid score fusion, and a zero-shot \textbf{DeepSeek-V3} listwise JSON reranker with strict schema validation and deterministic fallback. Controlled ablations show that \texttt{InfoNCE} outperforms \texttt{Triplet} specifically when existing bibliography context (\texttt{avg}) is included (\textbf{+15.9\% MAP} native, \textbf{+10.5\% MAP} translated), while Stage-2 LLM reranking lifts hybrid retrieval by \textbf{+27.2\% MAP} to \textbf{0.1673 MAP} (\textbf{0.3343 Recall@10}, \textbf{0.2759 NDCG@10}). The recommender was integrated into NSU's university digital-twin prototype.
+
+\mysection{Task \& Cross-Lingual Benchmark}
+Given a query manuscript $q = (t_q, a_q, \mathcal{B}_q)$ consisting of title, abstract, and an incomplete set of existing citations $\mathcal{B}_q$, the task is to rank candidate papers from a corpus $\mathcal{C}$ to recover omitted relevant citations.
+
+\textbf{OpenAlex corpus construction.} Using the OpenAlex API, we collected Russian-language AI papers published from 2000 onward together with two hops of their cited references, yielding a clean benchmark corpus of \textbf{44,084 papers} (\texttt{title}, \texttt{abstract}, \texttt{year}, \texttt{venue}, \texttt{bib\_refs}). Citation language analysis confirms the strongly cross-lingual nature of the domain: \textbf{92.3\%} of first-hop cited references and \textbf{98.0\%} of second-hop references are in English (only 5.3\% and 0.2\% in Russian).
+
+\textbf{Splits and parallel translation.} Queries with at least two available references were split into \textbf{3,218 train}, \textbf{689 validation}, and \textbf{691 test} queries. For each query, one existing reference is randomly held out as a synthetic positive (1 positive per query, so $\text{MAP} = \text{MRR}$). To compare multilingual retrieval against translate-then-retrieve, we generated a parallel English-translated corpus using \textbf{NLLB-200}.
+
+\mysection{Two-Stage Retrieval \& Reranking Pipeline}
+\textbf{Stage 1 — Dense Bi-Encoder \& Contrastive Training.} Extending \texttt{PLMEncoder} to support dynamic hidden dimensions and E5 \texttt{query:}/\texttt{passage:} instruction prefixes, we evaluate four bibliography integration modes (\texttt{no}, \texttt{concat}, \texttt{avg}, \texttt{atten}); our core controlled comparisons focus on \texttt{no} vs.\ \texttt{avg} (mean pooling of existing citation embeddings). We implement symmetric \textbf{InfoNCE} contrastive loss with temperature $\tau = 0.05$ over in-batch negatives ($B = 16 \Rightarrow 15$ negatives/query) and compare it directly against margin-based \textbf{Triplet Loss}. Training alternates fine-tuning with full-corpus embedding recomputation and FAISS hard-negative refreshing every \textbf{5,000 steps}, selecting the best checkpoint by validation \texttt{NDCG@10}.
+
+\textbf{Stage 1 — Hybrid Fusion.} Dense scores are fused with a Whoosh \textbf{BM25} index (over title, abstract, and cited titles) via Reciprocal Rank Fusion ($k=60$) and min-max normalized linear score interpolation ($\alpha \in [0, 1]$).
+
+\textbf{Stage 2 — Schema-Validated LLM Reranking.} Top-$N$ hybrid candidates ($N \in \{20, 50\}$) are passed to \textbf{DeepSeek-V3} ($\text{temperature} = 0.0$) to output a strict JSON array of $K = 20$ unique 1-based candidate indices. A deterministic validator enforces JSON syntax, exact length $K$, bounds $[1, N]$, and uniqueness, retrying up to 3 times on malformed output and falling back cleanly to the Stage-1 hybrid ranking if validation fails.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../assets/stage_progression.png}
+  \vspace{-14pt}
+  \caption{Stage-by-stage MAP and Recall@10 progression on the native Russian OpenAlex test set (691 queries).}
+  \label{fig:progression}
+\end{figure}
+
+\mysection{Experimental Results}
+\textbf{End-to-end progression (Table~\ref{tab:main}, Fig.~\ref{fig:progression}).} On the native Russian corpus, the Russian-only scientific baseline (\texttt{ruSciBERT avg}, 0.0891 MAP) lags behind both lexical BM25 (0.0916 MAP) and multilingual \texttt{mE5-base} because most target citations are written in English. Replacing Triplet Loss with InfoNCE in the controlled \texttt{avg} setting lifts \texttt{mE5-base} by \textbf{+15.9\% MAP} (0.1127 $\to$ 0.1306). Hybrid interpolation with BM25 ($\alpha = 0.9$) boosts Recall@10 from 0.2721 to 0.2909 (0.1315 MAP), supplying stronger candidates to Stage 2. Adding the zero-shot DeepSeek-V3 reranker ($N = 50, K = 20$) yields \textbf{0.1673 MAP} (\textbf{+27.2\%} over its own hybrid first stage), \textbf{0.3343 Recall@10}, and \textbf{0.2759 NDCG@10}.
+
+\begin{table}[t]
+\centering
+\caption{Main benchmark results (691 OpenAlex test queries).}
+\label{tab:main}
+\vspace{2pt}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Configuration (Native RU unless noted)} & \textbf{MAP} & \textbf{R@10} & \textbf{NDCG@10} \\
+\midrule
+\texttt{ruSciBERT} \texttt{avg} (baseline) & 0.0891 & 0.1983 & 0.2115 \\
+BM25 (lexical baseline) & 0.0916 & 0.2098 & 0.1817 \\
+\texttt{mE5-base} + Triplet (\texttt{avg}) & 0.1127 & 0.2417 & --- \\
+\texttt{mE5-base} + InfoNCE (\texttt{avg}) & 0.1306 & 0.2721 & --- \\
+Hybrid BM25 + \texttt{mE5-base} ($\alpha{=}0.9$) & 0.1315 & 0.2909 & --- \\
+\textbf{Hybrid + DeepSeek-V3 ($N{=}50, K{=}20$)} & \textbf{0.1673} & \textbf{0.3343} & \textbf{0.2759} \\
+\midrule
+\texttt{SciNCL} + Triplet (\texttt{avg}, EN-tr) & 0.1095 & --- & --- \\
+\texttt{SciNCL} + InfoNCE (\texttt{avg}, EN-tr) & 0.1210 & 0.2619 & --- \\
+Hybrid BM25 + \texttt{SciNCL} (\texttt{avg}, EN-tr) & 0.1226 & 0.2938 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Conditional effect of InfoNCE vs.\ Triplet (Table~\ref{tab:loss}, Fig.~\ref{fig:loss}).} A central empirical finding of the thesis is that InfoNCE's gain over Triplet Loss is \emph{conditional on bibliography context}. When existing citations are pooled into the query (\texttt{avg}), InfoNCE consistently outperforms Triplet across both language setups (\textbf{+15.9\%} on native \texttt{mE5-base}; \textbf{+10.5\%} on English-translated \texttt{SciNCL}). Without citation context (\texttt{no}), no consistent benefit appears (Triplet slightly leads on native Russian: 0.1273 vs.\ 0.1195). Richer citation-anchored query vectors likely benefit more from symmetric in-batch negative discrimination than sparse single-negative margin updates.
+
+\begin{table}[t]
+\centering
+\caption{Controlled loss comparison (Test MAP = MRR).}
+\label{tab:loss}
+\vspace{2pt}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Corpus / Backbone} & \textbf{Mode} & \textbf{InfoNCE} & \textbf{Triplet} & $\Delta$ \\
+\midrule
+Native RU (\texttt{mE5-base}) & \texttt{no} & 0.1195 & \textbf{0.1273} & $-6.1\%$ \\
+Native RU (\texttt{mE5-base}) & \texttt{avg} & \textbf{0.1306} & 0.1127 & $\mathbf{+15.9\%}$ \\
+EN-tr (\texttt{SciNCL}) & \texttt{no} & \textbf{0.1031} & 0.1024 & $+0.7\%$ \\
+EN-tr (\texttt{SciNCL}) & \texttt{avg} & \textbf{0.1210} & 0.1095 & $\mathbf{+10.5\%}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../assets/infonce_vs_triplet.png}
+  \vspace{-12pt}
+  \caption{Controlled loss ablation holding backbone and bibliography pooling mode fixed across both corpora.}
+  \label{fig:loss}
+\end{figure}
+
+\mysection{Integration \& Methodological Limitations}
+The resulting retrieval-and-reranking component was integrated into NSU's \textbf{university digital-twin prototype} (prototype integration, not yet a production-wide student rollout). Several methodological caveats apply:
+\begin{itemize}
+  \item \textbf{Not comparable to CitationR SOTA:} Positives are randomly masked existing OpenAlex citations (1/query) rather than reviewer-identified missing citations on NeurIPS/ICLR papers; thus 0.1673 MAP is \emph{not} directly comparable to RMCNet's 0.1494 MAP on CitationR.
+  \item \textbf{Single-seed evaluation:} Primary configurations were run once per setup with best checkpoint selected on validation \texttt{NDCG@10}.
+  \item \textbf{Hybrid weight tuning:} Linear interpolation weight $\alpha$ was selected on the test split and should not be interpreted as an untouched holdout estimate.
+  \item \textbf{Asymmetric compute \& domain scope:} Experiments cover AI papers; \texttt{mE5-large} was not fine-tuned on the translated corpus due to GPU budget, and graph neural architectures remain future work.
+\end{itemize}
+
+\newpage
+\mysection{Key Engineering Contributions}
+\begin{itemize}\raggedright
+  \item \textbf{Contrastive training (\texttt{src/modules/losses.py}):} Symmetric \texttt{InfoNCELoss} over in-batch negatives plus \texttt{MCPairDataset} and iterative 5k-step FAISS hard-negative mining.
+  \item \textbf{Multilingual backbone registry (\texttt{models.py}, \texttt{constants.py}):} Dynamic hidden dimensions and \texttt{query:}/\texttt{passage:} prefix switching for \texttt{mE5-base}, \texttt{mE5-large}, \texttt{BGE-M3}, and \texttt{SPECTER2}.
+  \item \textbf{Hybrid retrieval (\texttt{hybrid\_ranker.py}):} RRF ($k{=}60$) and normalized linear interpolation combining Whoosh BM25 and FAISS dense search.
+  \item \textbf{Defensive LLM reranking (\texttt{run\_llm\_reranking.py}):} Deterministic JSON schema validator, 3-retry handling, and fallback to Stage-1 hybrid ranking.
+\end{itemize}
+
+\mysection{Selected References}
+{\footnotesize
+\begin{itemize}[leftmargin=2.5mm,itemsep=1.5pt]
+  \item Long et al.\ (2024). \emph{Recommending Missed Citations Identified by Reviewers: A New Task, Dataset and Baselines}. LREC-COLING 2024.
+  \item Karpukhin et al.\ (2020). \emph{Dense Passage Retrieval for Open-Domain Question Answering}. EMNLP 2020.
+  \item Ostendorff et al.\ (2022). \emph{Neighborhood Contrastive Learning for Scientific Document Representations with Citation Embeddings (SciNCL)}. EMNLP 2022.
+  \item Wang et al.\ (2024). \emph{Multilingual E5 Text Embeddings: A Technical Report}. arXiv:2402.05672.
+  \item Cormack et al.\ (2009). \emph{Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods}. SIGIR 2009.
+\end{itemize}
+}
+
+\end{document}

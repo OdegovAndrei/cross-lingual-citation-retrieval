@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+
+# Large local datasets, model caches, and training artifacts
+data/base/
+data/extended/
+data/russian/
+data/russian_translated/
+data/math/
+data/math_translated/
+model_hub/
+experiments/
+*.pt
+*.bin
+*.pkl
+*.parquet
+*.log
+
+# LaTeX build artifacts
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+docs/*.synctex.gz
