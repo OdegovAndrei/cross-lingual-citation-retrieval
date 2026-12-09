@@ -12,7 +12,7 @@ Russian-language AI manuscripts predominantly cite English literature (**92.3%**
 
 - **Controlled contrastive loss finding:** Symmetric **InfoNCE** (in-batch negatives + iterative 5,000-step FAISS hard-negative mining) outperforms margin-based **Triplet Loss** *specifically when existing bibliography context (`avg`) is present* — improving MAP by **+15.9%** on native Russian (`mE5-base`: `0.1127 → 0.1306`) and **+10.5%** on English translations (`SciNCL`: `0.1095 → 0.1210`).
 - **Two-stage hybrid + LLM reranking:** Fusing BM25 and `mE5-base` (`0.1315 MAP`, `0.2909 Recall@10`) and reranking the top-50 candidates with a schema-validated **DeepSeek-V3** JSON reranker (3 retries + deterministic Stage-1 fallback) reaches **0.1673 MAP (+27.2% over hybrid)**, **0.3343 Recall@10**, and **0.2759 NDCG@10**.
-- **System integration:** Integrated into NSU's **university digital-twin prototype**.
+- **Prototype handoff:** Delivered the working retrieval-and-reranking pipeline used as the foundation for the lab's ongoing citation-recommendation prototype.
 
 ---
 
@@ -105,7 +105,7 @@ python pipeline/run_llm_reranking.py \
 - **Synthetic positives vs. CitationR SOTA:** Evaluation uses randomly held-out existing citations (1 positive/query) on OpenAlex AI papers rather than reviewer-identified missing citations on NeurIPS/ICLR submissions. Therefore, `0.1673 MAP` is **not** directly comparable to RMCNet (`0.1494 MAP`) on CitationR.
 - **Single-seed runs:** Key thesis configurations were run once per setup with best checkpoints chosen by validation `NDCG@10`.
 - **Hybrid weight selection:** The interpolation weight `α` was tuned on the test split and should be interpreted alongside that caveat rather than as an untouched holdout estimate.
-- **Prototype status & scope:** The recommender was integrated into NSU's university digital-twin prototype (not a production-wide deployment). Experiments focus on AI literature; graph-based citation architectures and full `mE5-large` fine-tuning on the translated corpus remain future work.
+- **Prototype status & scope:** The resulting pipeline serves as a working foundation for the lab's ongoing citation-recommendation prototype (not a production-wide deployment). Experiments focus on AI literature; graph-based citation architectures and full `mE5-large` fine-tuning on the translated corpus remain future work.
 
 ---
 
